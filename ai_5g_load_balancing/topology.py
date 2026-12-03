@@ -47,7 +47,11 @@ class TopologySpec:
 
 def build_reference_network(num_users: int = 40, area_size: int = 100):
     """Default macro+micro topology shared by demos and the RIC/xApp stack."""
-    spec = TopologySpec(
+    return build_network_from_spec(reference_topology_spec(num_users, area_size))
+
+
+def reference_topology_spec(num_users: int = 40, area_size: int = 100) -> TopologySpec:
+    return TopologySpec(
         base_stations=[
             BaseStationSpec(0, 20, 20, tier="macro"),
             BaseStationSpec(1, 80, 20, tier="macro"),
@@ -58,7 +62,15 @@ def build_reference_network(num_users: int = 40, area_size: int = 100):
         num_users=num_users,
         area_size=area_size,
     )
-    return build_network_from_spec(spec)
+
+
+def topology_user_positions(spec: TopologySpec) -> Sequence[UserSeed]:
+    if spec.user_positions:
+        return spec.user_positions
+    return [
+        UserSeed(x=(i * 7) % spec.area_size, y=(i * 13) % spec.area_size)
+        for i in range(spec.num_users)
+    ]
 
 
 def build_network_from_spec(spec: TopologySpec):
@@ -84,27 +96,19 @@ def build_network_from_spec(spec: TopologySpec):
         for s in spec.base_stations
     ]
 
-    if spec.user_positions:
-        users = [
-            UserEquipment(
-                idx,
-                x=seed.x,
-                y=seed.y,
-                z=seed.z,
-                traffic_profile=seed.traffic_profile,
-                environment=seed.environment,
-                mobility_profile=seed.mobility_profile or "pedestrian",
-                trajectory=seed.trajectory,
-            )
-            for idx, seed in enumerate(spec.user_positions)
-        ]
-    else:
-        area = spec.area_size
-        num_users = spec.num_users
-        users = [
-            UserEquipment(i, x=(i * 7) % area, y=(i * 13) % area)
-            for i in range(num_users)
-        ]
+    users = [
+        UserEquipment(
+            idx,
+            x=seed.x,
+            y=seed.y,
+            z=seed.z,
+            traffic_profile=seed.traffic_profile,
+            environment=seed.environment,
+            mobility_profile=seed.mobility_profile or "pedestrian",
+            trajectory=seed.trajectory,
+        )
+        for idx, seed in enumerate(topology_user_positions(spec))
+    ]
     return base_stations, users
 
 

@@ -32,14 +32,31 @@ ai_5g_load_balancing/
    ```
 3. Inspect the console summary plus five matplotlib plots (avg throughput, max load, avg latency, average queue backlog, cumulative handovers) to compare baseline vs. load-aware policies.
 
+## Cell-Free Massive MIMO Benchmark
+
+From the repository root, run the NumPy uplink benchmark and export the results.
+
+```bash
+python -m ai_5g_load_balancing.cell_free --output artifacts/cell_free_baseline.json
+```
+
+The default scenario uses five APs, four antennas per AP, eight single-antenna UEs, and 512 seeded channel blocks. It compares the strongest AP, the three strongest APs, and all APs for each UE. Use `--topology topologies/hotspot_dense.json` to reuse another topology's positions or `--help` for experiment parameters.
+
+The model uses narrowband, synchronized TDD uplink, independent complex Rayleigh fading, and distance-based path loss. Each AP projects its received pilots onto an orthonormal basis. The orthogonal case has one pilot per UE. In the reuse case, UEs sharing a pilot contribute to the same observation. Both cases use the same channel realizations and keep symbol power fixed, so the shorter pilot sequence in the reuse case also has lower total pilot energy.
+
+The report compares least squares (LS), linear minimum mean-square error (LMMSE) with known link variances, and perfect CSI. NMSE divides empirical mean squared channel error by the expected channel power on the selected links. Uplink SE uses maximum-ratio combining and the Monte Carlo use-and-then-forget bound with the pilot pre-log factor. The perfect-CSI reference uses the same pilot overhead as the corresponding estimator run. The JSON includes analytical NMSE, per-UE SE, and serving AP IDs.
+
+Run the numerical checks with `python -m unittest discover` from the repository root.
+
 ## SD-WAN / Intent Extensions
 
 The simulator now includes optional SD-WAN orchestration, tenant intents, and multi-region runs:
 
 - `docs/sdwan_extension_plan.md` – high-level roadmap aligning the project with the NEWTON MSCA objectives.
-- `docs/sdwan_runbook.md` – operational guide showing how to launch multi-region simulations (`python -m ai_5g_load_balancing.multi_region`), submit intents via the RIC API, and visualize SD-WAN telemetry.
+- `docs/sdwan_runbook.md` – operational guide showing how to launch multi-region simulations (`python -m ai_5g_load_balancing.multi_region`), submit intents via the RIC API, manage slices, and visualize SD-WAN telemetry.
 - `intent_manager.py`, `sdwan_edge.py`, `sdwan_wan.py`, `sdwan_controller.py`, and `multi_region.py` implement intent storage, WAN edges/links, orchestration, and CLI experiments.
 - The FastAPI service (`ric_api.py`) exposes `GET/POST/DELETE /intents`, and policies automatically adjust based on `context["intents"]` + WAN metrics (`context["wan"]`).
+- Network slicing support: `slice_manager.py` plus `GET/POST/DELETE /slices` endpoints manage slice descriptors (latency target, bandwidth, priority, max users). The scheduler/policies consume `context["slices"]` so slice-specific constraints feed into association and MARL decisions.
 
 Refer to the runbook for reproduction steps and telemetry panels that correlate WAN behavior with RAN KPIs.
 

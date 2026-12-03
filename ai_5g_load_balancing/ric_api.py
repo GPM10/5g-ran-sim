@@ -15,6 +15,7 @@ from .controller import predictive_mobility_policy
 from .environment import NetworkEnvironment
 from .intent_manager import IntentManager
 from .interfaces import E2ControlMessage, E2Interface, E2KpmReport
+from .slice_manager import SliceManager
 from .topology import (
     build_network_from_spec,
     build_reference_network,
@@ -64,6 +65,15 @@ class IntentPayload(BaseModel):
     priority: int = 1
 
 
+class SlicePayload(BaseModel):
+    slice_id: str
+    latency_target_ms: float
+    bandwidth_mbps: float
+    priority: int = 1
+    max_users: int | None = None
+    reserved_ratio: float = 0.0
+
+
 class SimulationManager:
     def __init__(self, topology_path: Optional[str] = None):
         base_stations, users = self._load_topology(topology_path)
@@ -72,6 +82,9 @@ class SimulationManager:
         self.e2.add_subscription("default-kpm", {"interval_ms": 200})
         self.intent_manager = IntentManager()
         self.env.set_intents(self.intent_manager.as_policy_dict())
+        self.slice_manager = SliceManager()
+        self.env.attach_slice_manager(self.slice_manager)
+        self._bootstrap_default_slices()
         self._bs_id_to_index = {bs.bs_id: idx for idx, bs in enumerate(base_stations)}
         self.states, self.candidate_map = self.env.reset_for_rl()
         self.last_metrics: Optional[Dict[int, Dict[str, float]]] = None
@@ -188,6 +201,44 @@ class SimulationManager:
             if removed:
                 self.sync_intents()
             return removed
+
+    def list_slices(self):
+        with self.lock:
+            return [desc.to_dict() for desc in self.slice_manager.list_slices()]
+
+    def upsert_slice(self, payload: SlicePayload):
+        with self.lock:
+            self.slice_manager.upsert_slice(
+                slice_id=payload.slice_id,
+                latency_target_ms=payload.latency_target_ms,
+                bandwidth_mbps=payload.bandwidth_mbps,
+                priority=payload.priority,
+                max_users=payload.max_users,
+                reserved_ratio=payload.reserved_ratio,
+            )
+            self.env.attach_slice_manager(self.slice_manager)
+            return [desc.to_dict() for desc in self.slice_manager.list_slices()]
+
+    def delete_slice(self, slice_id: str) -> bool:
+        with self.lock:
+            removed = self.slice_manager.remove_slice(slice_id)
+            if removed:
+                self.env.attach_slice_manager(self.slice_manager)
+            return removed
+
+    def _bootstrap_default_slices(self):
+        defaults = [
+            ("embb", 70.0, 500.0, 1),
+            ("urllc", 10.0, 200.0, 3),
+            ("mmtc", 150.0, 50.0, 1),
+        ]
+        for slice_id, latency, bw, prio in defaults:
+            self.slice_manager.upsert_slice(
+                slice_id=slice_id,
+                latency_target_ms=latency,
+                bandwidth_mbps=bw,
+                priority=prio,
+            )
 
     def _step(self, action_vector: Optional[List[int]] = None, source: Optional[str] = None):
         self._collect_kpm_reports()
@@ -437,6 +488,24 @@ def delete_intent(intent_id: int):
     if not removed:
         raise HTTPException(status_code=404, detail="Intent not found")
     return {"status": "removed", "intent_id": intent_id}
+
+
+@app.get("/slices")
+def slices():
+    return manager.list_slices()
+
+
+@app.post("/slices")
+def upsert_slice(payload: SlicePayload):
+    return manager.upsert_slice(payload)
+
+
+@app.delete("/slices/{slice_id}")
+def delete_slice(slice_id: str):
+    removed = manager.delete_slice(slice_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Slice not found")
+    return {"status": "removed", "slice_id": slice_id}
 
 
 if __name__ == "__main__":

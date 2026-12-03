@@ -6,7 +6,9 @@ from typing import List, Optional
 
 from .controller import predictive_mobility_policy
 from .environment import NetworkEnvironment
+from .mar_controller import MarController
 from .sdwan_controller import SdwanController
+from .slice_manager import SliceManager
 from .sdwan_edge import SdwanEdge
 from .sdwan_wan import WanLink
 from .topology import build_network_from_spec, build_reference_network, load_topology_spec
@@ -24,9 +26,11 @@ class MultiRegionSimulator:
         if len(region_specs) < 2:
             raise ValueError("MultiRegionSimulator requires at least two regions")
         self.controller = SdwanController()
+        self.mar = None
         self.region_specs = region_specs
         self._build_regions()
         self._build_links()
+        self.mar = MarController(self.controller)
 
     def _build_regions(self):
         for spec in self.region_specs:
@@ -36,6 +40,8 @@ class MultiRegionSimulator:
             else:
                 base_stations, users = build_reference_network()
             env = NetworkEnvironment(base_stations, users)
+            slice_manager = SliceManager()
+            env.attach_slice_manager(slice_manager)
             edge = SdwanEdge(
                 edge_id=f"edge-{spec.region_id}",
                 region=spec.region_id,
@@ -67,6 +73,7 @@ class MultiRegionSimulator:
     def step(self, steps: int, association_policy=predictive_mobility_policy):
         for _ in range(steps):
             self.controller.refresh()
+            self.mar.step()
             for entry in self.controller.regions.values():
                 entry.env.step(association_policy)
 

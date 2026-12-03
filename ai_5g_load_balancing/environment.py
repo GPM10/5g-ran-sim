@@ -5,6 +5,7 @@ import numpy as np
 from .core import CoreNetwork
 from .cu_du import DistributedUnit, build_cu_du_hierarchy, build_radio_units
 from .interfaces import F1Interface, F1UPlanePacket, InterfaceLink
+from .slice_manager import SliceManager
 from .utils import (
     DEFAULT_TELEMETRY_COLLECTOR,
     estimate_latency_ms,
@@ -108,6 +109,7 @@ class NetworkEnvironment:
         self.last_latency = {u.ue_id: u.latency_budget_ms for u in self.users}
         self._last_candidate_map = None
         self._users_by_id = {u.ue_id: u for u in self.users}
+        self.slice_manager: SliceManager | None = None
         self.area_size = int(
             max(
                 self.rl_config.get("area_size", 120),
@@ -183,6 +185,10 @@ class NetworkEnvironment:
 
     def set_wan_context(self, wan_context: Dict):
         self._wan_context = wan_context or {}
+        self._update_policy_context()
+
+    def attach_slice_manager(self, manager: SliceManager):
+        self.slice_manager = manager
         self._update_policy_context()
 
     def _build_f1_interfaces(self, distributed_units: List[DistributedUnit]):
@@ -744,6 +750,7 @@ class NetworkEnvironment:
             self.core_network.update_traffic(per_user_throughput)
             self._last_core_interface_stats = self.core_network.service_interfaces() or {}
             self.core_network.emit_metrics(timestamp)
+        self._update_slice_metrics(per_user_metrics)
         self._update_policy_context()
 
     def _estimate_handover_success(self, handover_events, per_user_metrics):
@@ -826,4 +833,29 @@ class NetworkEnvironment:
             "core": core_context,
             "intents": dict(self._intent_state),
             "wan": dict(self._wan_context),
+            "slices": self.slice_manager.policy_view() if self.slice_manager else {},
         }
+
+    def _update_slice_metrics(self, per_user_metrics):
+        if not self.slice_manager:
+            return
+        slice_totals: Dict[str, Dict[str, float]] = {}
+        for ue_id, metrics in per_user_metrics.items():
+            ue = self._users_by_id.get(ue_id)
+            if not ue:
+                continue
+            slice_id = getattr(ue, "traffic_profile", "default")
+            totals = slice_totals.setdefault(
+                slice_id, {"throughput": 0.0, "latency": 0.0, "count": 0}
+            )
+            totals["throughput"] += metrics.get("throughput", 0.0)
+            totals["latency"] += metrics.get("latency", 0.0)
+            totals["count"] += 1
+        for slice_id, totals in slice_totals.items():
+            avg_latency = totals["latency"] / max(totals["count"], 1)
+            self.slice_manager.record_usage(
+                slice_id,
+                throughput_mbps=totals["throughput"],
+                latency_ms=avg_latency,
+                active_users=totals["count"],
+            )
