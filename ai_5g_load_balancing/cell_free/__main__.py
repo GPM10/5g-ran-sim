@@ -3,14 +3,21 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 from ..topology import load_topology_spec, reference_topology_spec
 from .benchmark import BenchmarkConfig, run_benchmark
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "experiment":
+        from .experiments import main as experiments
+
+        return experiments(argv[1:])
     defaults = BenchmarkConfig()
-    parser = argparse.ArgumentParser(description="Compare cell-free uplink CSI estimators")
+    parser = argparse.ArgumentParser(description="Compare cell-free uplink CSI estimators",
+                                     epilog="Use 'experiment --help' for research sweeps.")
     parser.add_argument("--topology", type=Path, help="existing simulator topology JSON")
     parser.add_argument("--users", type=int, default=8, help="UE count for the reference topology")
     parser.add_argument("--seed", type=int, default=defaults.seed)

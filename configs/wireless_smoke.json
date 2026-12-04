@@ -1,0 +1,15 @@
+{
+  "scenario": {"blocks": 128, "deployment": {"access_points": 8, "users": 8, "area_m": 160}},
+  "seeds": [11, 23, 42, 59, 71],
+  "sweeps": {
+    "deployment.users": [4, 8, 16, 32],
+    "deployment.access_points": [5, 16, 64],
+    "deployment.layout": ["grid", "uniform", "hotspot"],
+    "pilots": [2, 4, 8],
+    "pilot_policy": ["round_robin", "random", "greedy"],
+    "cluster_size": [1, 2, 4, 8],
+    "propagation.antenna_correlation": [0, 0.4, 0.8],
+    "propagation.shadow_std_db": [0, 4, 8],
+    "propagation.los_probability": [0, 0.5, 1]
+  }
+}

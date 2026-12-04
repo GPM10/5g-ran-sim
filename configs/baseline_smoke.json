@@ -1,0 +1,15 @@
+{
+  "benchmark": {"blocks": 512, "antennas_per_ap": 4},
+  "network": {"users": 8, "access_points": 5},
+  "seeds": [11, 23, 42, 59, 71],
+  "sweeps": {
+    "pilot_power_dbm": [0, 10, 20, 30],
+    "received_pilot_snr_db": [-5, 5, 15, 25],
+    "users": [4, 8, 12],
+    "access_points": [1, 3, 5],
+    "antennas_per_ap": [1, 2, 4],
+    "pilot_symbols": [2, 4, 8, 12],
+    "coherence_symbols": [64, 128, 200],
+    "cluster_size": [1, 2, 3, 4, 5]
+  }
+}

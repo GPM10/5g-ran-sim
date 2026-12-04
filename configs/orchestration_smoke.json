@@ -1,0 +1,11 @@
+{
+  "scenario": {"blocks": 112, "propagation": {"shadow_std_db": 6}},
+  "seeds": [11, 23, 42, 59, 71],
+  "windows": [
+    {"capacity_bps": 1000000000, "length_km": 2},
+    {"capacity_bps": 19500000, "length_km": 2},
+    {"capacity_bps": 24000000, "length_km": 50},
+    {"capacity_bps": 50000000, "loss_probability": 0.2},
+    {"capacity_bps": 1000000000, "length_km": 2}
+  ]
+}

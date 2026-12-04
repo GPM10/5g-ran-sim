@@ -1,0 +1,30 @@
+{
+  "experiments": {
+    "baseline": "baseline_smoke.json",
+    "wireless": "wireless_smoke.json",
+    "fronthaul": "fronthaul_smoke.json",
+    "distributed": "distributed_smoke.json",
+    "asynchronous": "asynchronous_smoke.json",
+    "optical": "optical_smoke.json",
+    "learning": "learning_smoke.json",
+    "energy": "energy_smoke.json",
+    "orchestration": "orchestration_smoke.json"
+  },
+  "figures": {
+    "01_network_geometry": "wireless/network_topology",
+    "02_analytical_empirical_nmse": "baseline/analytical_nmse",
+    "03_ls_lmmse": "baseline/estimator_nmse",
+    "04_pilot_contamination": "baseline/pilot_reuse",
+    "05_per_user_se_cdf": "baseline/se_cdf",
+    "06_fronthaul_quantisation": "fronthaul/fronthaul_bits",
+    "07_distributed_accuracy_overhead": "distributed/distributed_accuracy_bits",
+    "08_nmse_vs_csi_age": "asynchronous/async_nmse_vs_age",
+    "09_synchronous_asynchronous_nmse": "asynchronous/async_error_over_time",
+    "10_optical_processing_rank": "optical/optical_rank",
+    "11_learning_under_model_mismatch": "learning/learning_pilot_power_dbm",
+    "12_scalability": "distributed/distributed_access_points",
+    "13_energy_efficiency": "energy/energy_efficiency",
+    "14_accuracy_energy_pareto": "energy/pareto_accuracy_energy",
+    "15_accuracy_communication_pareto": "energy/pareto_accuracy_communication"
+  }
+}

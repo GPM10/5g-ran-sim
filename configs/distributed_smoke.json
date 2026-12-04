@@ -1,0 +1,19 @@
+{
+  "scenario": {
+    "deployment": {"access_points": 6, "users": 6},
+    "propagation": {"ap_correlation": 0.75, "antenna_correlation": 0.2},
+    "blocks": 112, "pilots": 3
+  },
+  "rounds": 4,
+  "degree": 2,
+  "seeds": [11, 23, 42, 59, 71],
+  "link": {"capacity_bps": 1000000000, "length_km": 0.5},
+  "sweeps": {
+    "rounds": [4],
+    "bits": [0, 4, 8],
+    "ap_correlation": [0, 0.35, 0.75],
+    "access_points": [5, 8, 12],
+    "users": [4, 8, 16],
+    "antennas": [1, 2, 4]
+  }
+}
