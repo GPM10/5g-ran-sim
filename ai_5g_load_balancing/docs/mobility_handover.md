@@ -46,3 +46,6 @@ These are controlled scenario results. The received-power thresholds and
 timers are illustrative simulator inputs. The benchmark models radio service
 availability at slot resolution. It does not simulate full handover signalling,
 protocol timers, or packet-level reliability.
+
+The [handover interface extension](handover_interfaces.md) adds optional
+Xn and N2 preparation ahead of the same radio interruption model.

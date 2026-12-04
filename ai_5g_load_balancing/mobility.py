@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Mapping
 
+from .handover_interfaces import HandoverInterfaces
+
 
 @dataclass(frozen=True)
 class MobilityConfig:
@@ -48,17 +50,20 @@ class _UserMobility:
 class MobilityTracker:
     """Evaluate cell requests once per slot against received-power measurements."""
 
-    def __init__(self, config: MobilityConfig, timestep_s: float):
+    def __init__(self, config: MobilityConfig, timestep_s: float,
+                 interfaces: HandoverInterfaces | None = None):
         if not isfinite(timestep_s) or timestep_s <= 0:
             raise ValueError("mobility timestep must be finite and positive")
         self.config = config
         self.timestep_s = timestep_s
         self.users: dict[int, _UserMobility] = {}
+        self.interfaces = interfaces
 
     def decide(self, user_id: int, serving: int | None, requested: int,
                power_dbm: Mapping[int, float], slot: int) -> MobilityDecision:
         cfg = self.config
         state = self.users.setdefault(user_id, _UserMobility())
+        now = slot * self.timestep_s
 
         def reached(start: int, duration: float) -> bool:
             return (slot - start) * self.timestep_s + 1e-12 >= duration
@@ -82,6 +87,8 @@ class MobilityTracker:
                 state.weak_since = None
                 state.recovery_since = slot
                 state.last_handover = None
+                if self.interfaces is not None:
+                    self.interfaces.cancel(user_id, now)
                 return MobilityDecision(None, "radio_link_failure", radio_link_failure=True)
         else:
             state.weak_since = None
@@ -93,11 +100,17 @@ class MobilityTracker:
         if (requested == serving or power_dbm[requested] < cfg.failure_dbm
                 or power_dbm[requested] - power_dbm[serving] < cfg.hysteresis_db):
             state.candidate = None
+            if self.interfaces is not None:
+                self.interfaces.cancel_preparation(user_id, now)
             return MobilityDecision(serving)
         if state.candidate != requested:
+            if self.interfaces is not None:
+                self.interfaces.cancel_preparation(user_id, now)
             state.candidate = requested
             state.candidate_since = slot
         if not reached(state.candidate_since, cfg.time_to_trigger_s):
+            return MobilityDecision(serving)
+        if self.interfaces is not None and not self.interfaces.prepare(user_id, serving, requested, now):
             return MobilityDecision(serving)
 
         ping_pong = False

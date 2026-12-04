@@ -17,13 +17,15 @@ class InterfaceLink:
     bandwidth_mbps: float = 1000.0
     _queue: Deque[Tuple[float, Dict]] = field(default_factory=deque)
 
+    def sample_delay_s(self, rng=random) -> float | None:
+        """Return one-way delivery delay, or None for a lost message."""
+        delay_ms = self.latency_ms + rng.uniform(-self.jitter_ms, self.jitter_ms)
+        return None if rng.random() < self.drop_rate else max(delay_ms, 0.0) / 1000.0
+
     def transmit(self, payload: Dict) -> None:
-        delay = self.latency_ms + random.uniform(-self.jitter_ms, self.jitter_ms)
-        delay = max(delay, 0.0)
-        delivery_time = time.time() + delay / 1000.0
-        if random.random() < self.drop_rate:
-            return
-        self._queue.append((delivery_time, payload))
+        delay = self.sample_delay_s()
+        if delay is not None:
+            self._queue.append((time.time() + delay, payload))
 
     def receive(self) -> List[Dict]:
         now = time.time()

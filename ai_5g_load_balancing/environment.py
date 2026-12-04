@@ -4,6 +4,7 @@ from typing import Dict
 import numpy as np
 from .core import CoreNetwork
 from .cu_du import DistributedUnit, build_cu_du_hierarchy, build_radio_units
+from .handover_interfaces import HandoverInterfaceConfig, HandoverInterfaces
 from .interfaces import F1Interface, F1UPlanePacket, InterfaceLink
 from .mobility import MobilityConfig, MobilityDecision, MobilityTracker
 from .slice_manager import SliceManager
@@ -99,6 +100,7 @@ class NetworkEnvironment:
         central_units=None,
         core_network=None,
         mobility_config: MobilityConfig | None = None,
+        handover_interface_config: HandoverInterfaceConfig | None = None,
     ):
         self.base_stations = base_stations
         self.users = users
@@ -106,7 +108,15 @@ class NetworkEnvironment:
         self.telemetry = telemetry if telemetry is not None else DEFAULT_TELEMETRY_COLLECTOR
         self.timestep_s = self.rl_config.get("timestep_s", 1.0)
         self.scheduler_mode = self.rl_config.get("scheduler_mode", "pf")
-        self._mobility = MobilityTracker(mobility_config, self.timestep_s) if mobility_config else None
+        self.handover_interfaces = None
+        if handover_interface_config is not None:
+            if mobility_config is None:
+                raise ValueError("handover interfaces require a mobility configuration")
+            self.handover_interfaces = HandoverInterfaces(
+                handover_interface_config, self._handover_target_load,
+            )
+        self._mobility = (MobilityTracker(mobility_config, self.timestep_s, self.handover_interfaces)
+                          if mobility_config is not None else None)
         self._mobility_slot = 0
         self._mobility_decisions: dict[int, MobilityDecision] = {}
         self.last_user_metrics: dict = {}
@@ -116,6 +126,7 @@ class NetworkEnvironment:
         self._last_candidate_map = None
         self._users_by_id = {u.ue_id: u for u in self.users}
         self._cells_by_id = {bs.bs_id: bs for bs in self.base_stations}
+        self._cell_indices = {bs.bs_id: index for index, bs in enumerate(self.base_stations)}
         self.slice_manager: SliceManager | None = None
         self.area_size = int(
             max(
@@ -237,6 +248,7 @@ class NetworkEnvironment:
             )
 
         self.reset_bs()
+        self._deliver_handover_messages()
 
         for u in self.users:
             selected_bs = association_policy(u, self.base_stations, self.policy_context)
@@ -265,6 +277,8 @@ class NetworkEnvironment:
             self._mobility.users.clear()
             self._mobility_slot = 0
             self._mobility_decisions.clear()
+        if self.handover_interfaces is not None:
+            self.handover_interfaces.reset()
         self.last_user_metrics = {}
         for u in self.users:
             u.serving_bs = None
@@ -292,6 +306,7 @@ class NetworkEnvironment:
                 demand_factor=demand_factors[idx],
             )
         self.reset_bs()
+        self._deliver_handover_messages()
         self._ensure_core_sessions()
 
         handover_events = {}
@@ -329,6 +344,13 @@ class NetworkEnvironment:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+    def _handover_target_load(self, cell_id: int) -> float:
+        return float(self.prev_loads[self._cell_indices[cell_id]])
+
+    def _deliver_handover_messages(self):
+        if self.handover_interfaces is not None:
+            self.handover_interfaces.advance(self._mobility_slot * self.timestep_s)
+
     def _associate(self, ue, requested_bs):
         previous = ue.serving_bs
         serving = requested_bs.bs_id
@@ -338,6 +360,12 @@ class NetworkEnvironment:
             decision = self._mobility.decide(ue.ue_id, previous, serving, powers, self._mobility_slot)
             self._mobility_decisions[ue.ue_id] = decision
             serving, handover = decision.serving_cell, decision.handover
+            if self.handover_interfaces is not None:
+                now = self._mobility_slot * self.timestep_s
+                if handover:
+                    self.handover_interfaces.radio_switched(ue.ue_id, now)
+                if decision.unavailable_reason is None:
+                    self.handover_interfaces.radio_service_resumed(ue.ue_id, now)
         ue.previous_bs, ue.serving_bs = previous, serving
         if serving is not None:
             self._cells_by_id[serving].add_user(ue)
