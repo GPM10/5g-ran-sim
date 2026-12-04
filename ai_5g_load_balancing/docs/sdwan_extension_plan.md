@@ -1,6 +1,6 @@
 # SD-WAN Extension Plan
 
-This note outlines how to evolve the current RU/DU/CU + interface-aware simulator into an SD-WAN-oriented research platform aligned with the NEWTON MSCA objectives.
+This note outlines how to evolve the current RU/DU/CU + interface-aware simulator into an SD-WAN-oriented research platform.
 
 ## Goals
 
@@ -86,4 +86,4 @@ This note outlines how to evolve the current RU/DU/CU + interface-aware simulato
 2. **Tenant intent injection**: Demonstrate dynamic weight tuning when multiple intents compete for WAN resources.
 3. **Acceleration-aware orchestration**: Evaluate when DPU-enabled edges provide measurable gains (lower latency, higher throughput) and how the controller decides to use them.
 
-By following this plan, the simulator becomes a realistic SD-WAN controller testbed, suitable for the MSCA research objectives and for showcasing autonomous, intent-driven management across radio-edge and WAN domains.
+By following this plan, the simulator becomes an SD-WAN controller testbed for studying autonomous, intent-driven management across radio-edge and WAN domains.

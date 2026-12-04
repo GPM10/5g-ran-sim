@@ -5,6 +5,7 @@ import numpy as np
 from .core import CoreNetwork
 from .cu_du import DistributedUnit, build_cu_du_hierarchy, build_radio_units
 from .interfaces import F1Interface, F1UPlanePacket, InterfaceLink
+from .mobility import MobilityConfig, MobilityDecision, MobilityTracker
 from .slice_manager import SliceManager
 from .utils import (
     DEFAULT_TELEMETRY_COLLECTOR,
@@ -97,6 +98,7 @@ class NetworkEnvironment:
         distributed_units=None,
         central_units=None,
         core_network=None,
+        mobility_config: MobilityConfig | None = None,
     ):
         self.base_stations = base_stations
         self.users = users
@@ -104,11 +106,16 @@ class NetworkEnvironment:
         self.telemetry = telemetry if telemetry is not None else DEFAULT_TELEMETRY_COLLECTOR
         self.timestep_s = self.rl_config.get("timestep_s", 1.0)
         self.scheduler_mode = self.rl_config.get("scheduler_mode", "pf")
+        self._mobility = MobilityTracker(mobility_config, self.timestep_s) if mobility_config else None
+        self._mobility_slot = 0
+        self._mobility_decisions: dict[int, MobilityDecision] = {}
+        self.last_user_metrics: dict = {}
         self.history = self._blank_history()
         self.prev_loads = np.zeros(len(self.base_stations), dtype=np.float32)
         self.last_latency = {u.ue_id: u.latency_budget_ms for u in self.users}
         self._last_candidate_map = None
         self._users_by_id = {u.ue_id: u for u in self.users}
+        self._cells_by_id = {bs.bs_id: bs for bs in self.base_stations}
         self.slice_manager: SliceManager | None = None
         self.area_size = int(
             max(
@@ -191,7 +198,7 @@ class NetworkEnvironment:
         self.slice_manager = manager
         self._update_policy_context()
 
-    def _build_f1_interfaces(self, distributed_units: List[DistributedUnit]):
+    def _build_f1_interfaces(self, distributed_units: list[DistributedUnit]):
         f1_map = {}
         bs_to_du = {}
         for du in distributed_units:
@@ -232,16 +239,8 @@ class NetworkEnvironment:
         self.reset_bs()
 
         for u in self.users:
-            previous_bs = u.serving_bs
             selected_bs = association_policy(u, self.base_stations, self.policy_context)
-            if previous_bs is not None and previous_bs != selected_bs.bs_id:
-                handover_events[u.ue_id] = 1
-            else:
-                handover_events[u.ue_id] = 0
-            u.previous_bs = previous_bs
-            u.serving_bs = selected_bs.bs_id
-            selected_bs.add_user(u)
-            self._enqueue_f1_control(u, previous_bs, selected_bs.bs_id)
+            handover_events[u.ue_id] = self._associate(u, selected_bs)
 
         self._finalize_step(handover_events, update_history=True)
 
@@ -262,6 +261,11 @@ class NetworkEnvironment:
             u.ue_id: u.latency_budget_ms for u in self.users
         }
         self.demand_shaper.reset()
+        if self._mobility is not None:
+            self._mobility.users.clear()
+            self._mobility_slot = 0
+            self._mobility_decisions.clear()
+        self.last_user_metrics = {}
         for u in self.users:
             u.serving_bs = None
             u.previous_bs = None
@@ -297,16 +301,8 @@ class NetworkEnvironment:
                 candidates = self._get_candidate_bs(u)
             action = int(actions[idx]) if candidates else 0
             action = int(np.clip(action, 0, max(len(candidates) - 1, 0)))
-            target_bs_id = candidates[action]
-            selected_bs = self.base_stations[target_bs_id]
-            previous_bs = u.serving_bs
-            handover_events[u.ue_id] = (
-                1 if previous_bs is not None and previous_bs != target_bs_id else 0
-            )
-            u.previous_bs = previous_bs
-            u.serving_bs = target_bs_id
-            selected_bs.add_user(u)
-            self._enqueue_f1_control(u, previous_bs, target_bs_id)
+            selected_bs = self.base_stations[candidates[action]]
+            handover_events[u.ue_id] = self._associate(u, selected_bs)
 
         per_user_metrics = self._finalize_step(
             handover_events, update_history=update_history
@@ -333,6 +329,21 @@ class NetworkEnvironment:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+    def _associate(self, ue, requested_bs):
+        previous = ue.serving_bs
+        serving = requested_bs.bs_id
+        handover = previous is not None and previous != serving
+        if self._mobility is not None:
+            powers = {bs.bs_id: signal_strength(ue, bs) for bs in self.base_stations}
+            decision = self._mobility.decide(ue.ue_id, previous, serving, powers, self._mobility_slot)
+            self._mobility_decisions[ue.ue_id] = decision
+            serving, handover = decision.serving_cell, decision.handover
+        ue.previous_bs, ue.serving_bs = previous, serving
+        if serving is not None:
+            self._cells_by_id[serving].add_user(ue)
+            self._enqueue_f1_control(ue, previous, serving)
+        return int(handover)
+
     def _next_demand_factors(self):
         multipliers, event = self.demand_shaper.step()
         self.last_demand_event = event
@@ -341,6 +352,8 @@ class NetworkEnvironment:
 
     def _schedule_users(self, bs):
         users = bs.connected_users
+        if self._mobility is not None:
+            users = [ue for ue in users if self._mobility_decisions[ue.ue_id].unavailable_reason is None]
         if not users:
             bs.update_load(0.0)
             return {}
@@ -426,9 +439,8 @@ class NetworkEnvironment:
                 throughputs.append(user_throughput)
                 latencies.append(latency)
                 queue_latencies.append(backlog_before)
-                sinrs_db.append(
-                    float(np.mean(sinr_samples)) if sinr_samples else -np.inf
-                )
+                if sinr_samples or self._mobility is None:
+                    sinrs_db.append(float(np.mean(sinr_samples)) if sinr_samples else -np.inf)
                 bs_throughput[bs.bs_id] = bs_throughput.get(bs.bs_id, 0.0) + user_throughput
                 per_user_metrics[u.ue_id] = {
                     "throughput": user_throughput,
@@ -439,7 +451,33 @@ class NetworkEnvironment:
                     "carrier_rates": carrier_rates,
                 }
                 self.last_latency[u.ue_id] = latency
-                self._send_f1_user_packet(bs.bs_id, u, user_throughput, latency)
+                if self._mobility is None or self._mobility_decisions[u.ue_id].unavailable_reason is None:
+                    self._send_f1_user_packet(bs.bs_id, u, user_throughput, latency)
+
+        if self._mobility is not None:
+            for u in self.users:
+                decision = self._mobility_decisions[u.ue_id]
+                if decision.serving_cell is None:
+                    latency = estimate_latency_ms(u, 0.0, u.backlog_mbits, self.timestep_s)
+                    u.update_avg_throughput(0.0)
+                    self.last_latency[u.ue_id] = latency
+                    throughputs.append(0.0)
+                    latencies.append(latency)
+                    queue_latencies.append(u.backlog_mbits)
+                    per_user_metrics[u.ue_id] = {
+                        "throughput": 0.0, "latency": latency, "queue_mbits": u.backlog_mbits,
+                        "cell_load": 0.0, "sinr_db": -np.inf, "carrier_rates": [],
+                    }
+                per_user_metrics[u.ue_id].update({
+                    "serving_cell": decision.serving_cell,
+                    "unavailable_reason": decision.unavailable_reason,
+                    "handover": decision.handover,
+                    "ping_pong": decision.ping_pong,
+                    "radio_link_failure": decision.radio_link_failure,
+                    "recovered": decision.recovered,
+                })
+            self._mobility_slot += 1
+        self.last_user_metrics = per_user_metrics
 
         if loads:
             self.prev_loads = np.array(loads, dtype=np.float32)
@@ -501,8 +539,9 @@ class NetworkEnvironment:
         slack_norm = np.clip(
             latency_slack / max(ue.latency_budget_ms, 1e-6), -1.0, 1.0
         )
-        handover_flag = (
-            1.0 if ue.previous_bs is not None and ue.previous_bs != ue.serving_bs else 0.0
+        handover_flag = float(
+            ue.previous_bs is not None and ue.serving_bs is not None
+            and ue.previous_bs != ue.serving_bs
         )
         max_speed = cfg.get("max_ue_speed_m_s", 20.0)
         speed_norm = np.clip(
@@ -665,7 +704,8 @@ class NetworkEnvironment:
         )
 
         attempts = int(sum(handover_events.values()))
-        successes = self._estimate_handover_success(handover_events, per_user_metrics)
+        successes = (attempts if self._mobility is not None
+                     else self._estimate_handover_success(handover_events, per_user_metrics))
         failures = max(attempts - successes, 0)
         success_ratio = successes / attempts if attempts > 0 else 1.0
 

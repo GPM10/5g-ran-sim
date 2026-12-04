@@ -52,13 +52,25 @@ Run the numerical checks with `python -m unittest discover` from the repository 
 
 The simulator now includes optional SD-WAN orchestration, tenant intents, and multi-region runs:
 
-- `docs/sdwan_extension_plan.md` – high-level roadmap aligning the project with the NEWTON MSCA objectives.
+- `docs/sdwan_extension_plan.md` – roadmap for extending the simulator with SD-WAN capabilities.
 - `docs/sdwan_runbook.md` – operational guide showing how to launch multi-region simulations (`python -m ai_5g_load_balancing.multi_region`), submit intents via the RIC API, manage slices, and visualize SD-WAN telemetry.
 - `intent_manager.py`, `sdwan_edge.py`, `sdwan_wan.py`, `sdwan_controller.py`, and `multi_region.py` implement intent storage, WAN edges/links, orchestration, and CLI experiments.
 - The FastAPI service (`ric_api.py`) exposes `GET/POST/DELETE /intents`, and policies automatically adjust based on `context["intents"]` + WAN metrics (`context["wan"]`).
 - Network slicing support: `slice_manager.py` plus `GET/POST/DELETE /slices` endpoints manage slice descriptors (latency target, bandwidth, priority, max users). The scheduler/policies consume `context["slices"]` so slice-specific constraints feed into association and MARL decisions.
 
 Refer to the runbook for reproduction steps and telemetry panels that correlate WAN behavior with RAN KPIs.
+
+## Mobility and handover benchmark
+
+Compare immediate and guarded handovers on pedestrian and vehicular routes
+through a cell boundary and a coverage gap.
+
+```sh
+python -m ai_5g_load_balancing.mobility_benchmark --output artifacts/ran_mobility.json
+```
+
+The [mobility guide](docs/mobility_handover.md) documents the opt-in model,
+the benchmark setup, and the reported metrics.
 
 ### Simulator realism knobs
 

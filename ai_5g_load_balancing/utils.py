@@ -187,15 +187,21 @@ def _match_carrier(other_bs, carrier):
     return None
 
 
+def _link_power_mw(ue, bs, carrier, fading_config):
+    probability = los_probability(
+        link_distance(ue, bs), bs.tier, environment=getattr(ue, "environment", None)
+    )
+    if fading_config and fading_config.get("mean_power", False):
+        los = dbm_to_mw(received_power_dbm(ue, bs, carrier, is_los=True))
+        nlos = dbm_to_mw(received_power_dbm(ue, bs, carrier, is_los=False))
+        return probability * los + (1 - probability) * nlos
+    is_los = np.random.rand() < probability
+    power = dbm_to_mw(received_power_dbm(ue, bs, carrier, is_los=is_los))
+    return power * sample_fading_gain_link(is_los, fading_config)
+
+
 def sinr_linear(ue, serving_bs, base_stations, carrier, fading_config=None):
-    d_serv = link_distance(ue, serving_bs)
-    los_serv = np.random.rand() < los_probability(
-        d_serv, serving_bs.tier, environment=getattr(ue, "environment", None)
-    )
-    signal_dbm = received_power_dbm(ue, serving_bs, carrier, is_los=los_serv)
-    signal_mw = dbm_to_mw(signal_dbm) * sample_fading_gain_link(
-        los_serv, fading_config
-    )
+    signal_mw = _link_power_mw(ue, serving_bs, carrier, fading_config)
 
     interference_mw = 0.0
     for other in base_stations:
@@ -204,14 +210,7 @@ def sinr_linear(ue, serving_bs, base_stations, carrier, fading_config=None):
         other_carrier = _match_carrier(other, carrier)
         if other_carrier is None:
             continue
-        d_int = link_distance(ue, other)
-        los_int = np.random.rand() < los_probability(
-            d_int, other.tier, environment=getattr(ue, "environment", None)
-        )
-        power_dbm = received_power_dbm(ue, other, other_carrier, is_los=los_int)
-        interference_mw += dbm_to_mw(power_dbm) * sample_fading_gain_link(
-            los_int, fading_config
-        )
+        interference_mw += _link_power_mw(ue, other, other_carrier, fading_config)
 
     noise_mw = dbm_to_mw(NOISE_FLOOR_DBM)
     denominator = noise_mw + interference_mw
@@ -519,8 +518,8 @@ class TelemetryCollector:
     ) -> Optional[str]:
         with self._lock:
             metric = self.metrics.get(name)
-            if metric is None:
-                metric = self.register_metric(name, description=name)
+        if metric is None:
+            metric = self.register_metric(name, description=name)
         sample = MetricSample(
             value=float(value),
             labels=labels or {},
