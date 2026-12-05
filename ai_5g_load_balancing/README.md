@@ -60,6 +60,18 @@ The simulator now includes optional SD-WAN orchestration, tenant intents, and mu
 
 Refer to the runbook for reproduction steps and telemetry panels that correlate WAN behavior with RAN KPIs.
 
+## Mobility and handover benchmark
+
+Compare immediate and guarded handovers on pedestrian and vehicular routes
+through a cell boundary and a coverage gap.
+
+```sh
+python -m ai_5g_load_balancing.mobility_benchmark --output artifacts/ran_mobility.json
+```
+
+The [mobility guide](docs/mobility_handover.md) documents the opt-in model,
+the benchmark setup, and the reported metrics.
+
 ### Simulator realism knobs
 
 - **Multi-tier deployment** – macros transmit at higher power/bandwidth, micros densify hotspots. LOS/NLOS probability and path-loss parameters are tier-aware.

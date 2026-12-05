@@ -1,6 +1,8 @@
 # Interface Monitoring Guide
 
-This guide explains how the simulator exposes the main 5G interfaces—E2 (RIC ↔ RAN), F1 (CU ↔ DU/RU), and N2/N3 (RAN ↔ Core)—along with the key telemetry and API entry points.
+This guide covers the simulator's E2, F1, and N2/N3 telemetry. The
+[handover interface extension](handover_interfaces.md) adds simulated-time
+Xn-C and N2 signaling for mobility experiments.
 
 ## E2 (RIC ↔ RAN)
 
@@ -17,13 +19,13 @@ This guide explains how the simulator exposes the main 5G interfaces—E2 (RIC �
 *Telemetry*:
 - The `/e2` payload embedded in `/metrics` and `/e2` includes `control_queue_depth`, `kpm_queue_depth`, and recent reports. You can forward these to Prometheus (e.g., small exporter scraping `/e2`) to visualize queue growth during stress tests.
 
-## F1 (CU ↔ DU/RU)
+## F1 (CU ↔ DU)
 
 *Components*: `F1Interface` per DU, `RadioUnit` objects, telemetry metrics.
 
 *Behavior*:
-- Each handover enqueues an F1-C control payload; each UE throughput sample produces an F1-U packet that must traverse the link before the DU sees it.
-- Queue depth reflects fronthaul latency and capacity limits; packet drops reflect link drop rates.
+- Association changes enqueue F1-C control payloads. Scheduled UE throughput samples generate F1-U reports for telemetry.
+- Link queues simulate configured delay, jitter and loss. They do not enforce the configured bandwidth field or gate radio throughput.
 
 *Metrics* (Prometheus names):
 - `interface.f1_control_queue`, `interface.f1_user_queue` – current queue depth per DU.
@@ -40,7 +42,7 @@ This guide explains how the simulator exposes the main 5G interfaces—E2 (RIC �
 
 *Behavior*:
 - Every UE registration/session setup generates N2 signaling messages; per-UE throughput samples send N3 flow reports.
-- The core polls these interfaces to account for latency/jitter before updating telemetry.
+- The core polls these interfaces for delivery telemetry. The UPF throughput calculation uses the simulator's per-UE rates directly.
 
 *Metrics*:
 - `interface.n2_queue`, `interface.n3_queue` – queued signaling/flow reports.
