@@ -72,6 +72,12 @@ python -m ai_5g_load_balancing.mobility_benchmark --output artifacts/ran_mobilit
 The [mobility guide](docs/mobility_handover.md) documents the opt-in model,
 the benchmark setup, and the reported metrics.
 
+## Radio scheduling and QoS
+
+The [packet scheduling benchmark](docs/qos_scheduling.md) compares round
+robin, proportional fair, and deadline-aware scheduling during a traffic
+burst. It exports packet latency, deadline misses, and throughput by class.
+
 ### Simulator realism knobs
 
 - **Multi-tier deployment** – macros transmit at higher power/bandwidth, micros densify hotspots. LOS/NLOS probability and path-loss parameters are tier-aware.
