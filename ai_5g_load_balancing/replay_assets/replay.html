@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAN handover replay</title>
+  <style>/* REPLAY_CSS */</style>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">5G RAN SIMULATOR</p>
+        <h1>Handover replay</h1>
+      </div>
+      <div class="selects">
+        <label>Route<select id="route"></select></label>
+        <label>Mobility<select id="profile"></select></label>
+      </div>
+    </header>
+
+    <section class="transport" aria-label="Playback controls">
+      <button id="play" class="primary" type="button">Play</button>
+      <button id="jump" type="button">First event</button>
+      <label class="scrubber"><span>Replay time</span><input id="scrub" type="range" min="0" value="0" step="1"></label>
+      <output id="clock" for="scrub"></output>
+      <label class="speed"><span>Speed</span><select id="speed">
+        <option value=".25">0.25×</option><option value="1" selected>1×</option>
+        <option value="4">4×</option><option value="12">12×</option>
+      </select></label>
+    </section>
+
+    <section id="comparison" class="comparison" aria-label="Handover comparison"></section>
+
+    <section class="analysis">
+      <div class="panel">
+        <header class="panel-head">
+          <div><h2>Signaling timeline</h2><p id="signal-context"></p></div>
+          <label class="window">Window<select id="window">
+            <option value="0.8" selected>0.8 s</option><option value="2">2 s</option>
+            <option value="10">10 s</option>
+          </select></label>
+        </header>
+        <canvas id="timeline" class="timeline" role="img" aria-label="Time-scaled message lanes for the source cell, AMF and target cell"></canvas>
+        <div class="event-footer">
+          <div><p id="event-title"></p><p id="event-detail"></p></div>
+          <div class="event-actions">
+            <button type="button" id="previous" aria-label="Previous signaling event">←</button>
+            <button type="button" id="next" aria-label="Next signaling event">→</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <header class="panel-head"><div><h2>Radio service</h2><p>Mbit/s per UE</p></div></header>
+        <canvas id="service" class="service" role="img" aria-label="Throughput over time for Xn, N2 and slow Xn, with the selected case highlighted"></canvas>
+        <div class="chart-footer">
+          <span><i class="legend-line"></i>Throughput</span>
+          <span id="cell-legend"></span>
+          <span><i class="legend-off"></i> No radio service</span>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="application/json" id="replay-data">__REPLAY_DATA__</script>
+  <script>/* REPLAY_JS */</script>
+</body>
+</html>

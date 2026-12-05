@@ -22,6 +22,7 @@ ROUTES = {
 }
 SPEEDS_M_S = {"pedestrian": 1.5, "vehicular": 12.0}
 CELL_EDGE_MARGIN_DB = 3.0
+CELLS = ((0, 30, 20), (1, 90, 20))
 
 
 def _waypoints(route: list[tuple[int, int]], speed: float, timestep: float) -> list[dict]:
@@ -37,8 +38,7 @@ def _waypoints(route: list[tuple[int, int]], speed: float, timestep: float) -> l
 
 def _run_route(route, waypoints, profile, config, timestep, interfaces=None):
     carrier = [{"name": "midband", "frequency_ghz": 3.5, "bandwidth_mhz": 20, "tx_power_dbm": 20}]
-    cells = [BaseStation(index, x, 20, height_m=10, carriers=carrier)
-             for index, x in enumerate((30, 90))]
+    cells = [BaseStation(cell_id, x, y, height_m=10, carriers=carrier) for cell_id, x, y in CELLS]
     ue = UserEquipment(0, waypoints[0]["x"], waypoints[0]["y"],
                        traffic_profile="control", trajectory=waypoints)
     environment = NetworkEnvironment(
@@ -128,7 +128,7 @@ def run_benchmark(timestep_s: float = 0.1, *, compare_interfaces: bool = False) 
                     route, path, profile, config, timestep_s, interfaces.get(name),
                 )})
     report = {
-        "timestep_s": timestep_s, "routes": ROUTES, "speed_m_s": SPEEDS_M_S,
+        "timestep_s": timestep_s, "routes": ROUTES, "speed_m_s": SPEEDS_M_S, "cells": CELLS,
         "cell_edge_margin_db": CELL_EDGE_MARGIN_DB,
         "policies": {name: asdict(config) for name, config in policies.items()}, "results": results,
     }

@@ -53,3 +53,16 @@ radio-interruption time in that overlap scenario.
 The report includes preparation time, time until the switch can execute
 at a radio slot boundary, the final serving cell, and every attempted,
 delivered or lost signaling message.
+
+## Open the interactive replay
+
+```sh
+python -m ai_5g_load_balancing.handover_replay artifacts/ran_handover_interfaces.json
+```
+
+Open `artifacts/ran_handover_replay.html` in a browser. The report file
+contains the replay data and works offline. The three maps share a playhead.
+Select a case to inspect its signaling, then use the event arrows to step
+through messages and timeouts. The service plot shows the full route and
+its cell history. Click it to seek to a time. Route and mobility selectors
+switch between the benchmark's four paired trajectories.
