@@ -1,6 +1,6 @@
 # 5G RAN Simulator
 
-A Python simulation testbed for studying how radio, mobility, and transport decisions affect mobile service. Run a small multi-cell network, replay an Xn or N2 handover, or compare packet schedulers under a traffic burst. A companion cell-free massive MIMO framework studies distributed channel estimation under optical fronthaul constraints.
+A Python simulation testbed for studying how radio, mobility, and transport decisions affect mobile service. Run a small multi-cell network, replay an Xn or N2 handover, or trace packets from a radio queue through the core and WAN to an application. A companion cell-free massive MIMO framework studies distributed channel estimation under optical fronthaul constraints.
 
 ## Get started
 
@@ -22,7 +22,7 @@ The full requirements include PyTorch and the API/dashboard dependencies. For st
 |---|---|
 | **Radio and load balancing** | Macro and small cells, multiple carriers, configurable 3D propagation, heterogeneous traffic, mobility traces, cell association, and resource-block scheduling. Includes heuristic baselines and a DQN training loop. |
 | **Mobility and interfaces** | Hysteresis, time-to-trigger, interruption, radio-link failure, and recovery. Xn-C and N2 handover models add target admission, signaling delay, loss, and timeouts. E2, F1-C/F1-U, and N2/N3 telemetry provide simplified control and data-plane observations. |
-| **QoS and resilience** | Packet queues compare round robin, proportional fair, and deadline-aware scheduling. |
+| **QoS and resilience** | Packet queues compare round robin, proportional fair, and deadline-aware scheduling. An end-to-end benchmark compares radio-load and path-aware association through finite UPF and WAN queues during a traffic burst and link slowdown. |
 | **Network control** | A FastAPI RIC-style service, xApp client, Streamlit dashboard, simplified CU/DU and core entities, slice and intent descriptors, and a multi-region SD-WAN simulation. |
 | **Cell-free massive MIMO** | LS, LMMSE, and perfect CSI; pilot reuse; spatial and temporal correlation; quantized fronthaul; local, centralized, distributed, and asynchronous estimation; coherent optical projection; PyTorch baselines; and model-based energy trade-offs. |
 
@@ -31,7 +31,10 @@ The full requirements include PyTorch and the API/dashboard dependencies. For st
 ```mermaid
 flowchart LR
     U["UE traffic and mobility"] --> R["RAN association and scheduler"]
-    R --> P["Core and WAN models"]
+    R --> P["Regional UPF queue"]
+    P --> W["SD-WAN link"]
+    P --> A["Application"]
+    W --> A
     R -. "metrics and actions" .-> C["RIC-style API"]
     C -.-> X["xApp and dashboard"]
 
@@ -41,7 +44,7 @@ flowchart LR
     end
 ```
 
-The system-level simulator tracks user and network service over time. The cell-free suite runs its own coherence-block experiments using the shared topology schema.
+The system-level simulator tracks user and network service over time. The cell-free suite runs its own coherence-block experiments using the shared topology schema. The two-region benchmark uses the packet-scheduled RAN and simulated-time transport; its queue results are separate from the live dashboard's interface telemetry.
 
 ## Reproduce the benchmarks
 
@@ -54,13 +57,14 @@ python -m ai_5g_load_balancing.handover_replay artifacts/ran_handover_interfaces
 
 Open `artifacts/ran_handover_replay.html` in a browser. The offline replay shows Xn, N2, and slow Xn side by side, with a synchronized UE map, signaling timeline, and radio-service chart. Change the route or mobility profile to compare cell-boundary crossings and coverage gaps. Run the benchmark without `--compare-interfaces` to compare immediate and guarded handovers. [Mobility model](ai_5g_load_balancing/docs/mobility_handover.md) · [Interface procedures and replay guide](ai_5g_load_balancing/docs/handover_interfaces.md)
 
-### Radio QoS
+### Radio QoS and end-to-end resilience
 
 ```sh
 python -m ai_5g_load_balancing.qos_benchmark --output artifacts/ran_qos.json --plot artifacts/ran_qos.png
+python -m ai_5g_load_balancing.resilience_benchmark --output artifacts/ran_resilience.json --plot artifacts/ran_resilience.png
 ```
 
-The benchmark compares schedulers under the same burst in one cell. It measures packet latency, deadline misses, and throughput for latency-sensitive and bulk traffic. [Radio QoS](ai_5g_load_balancing/docs/qos_scheduling.md)
+The first benchmark compares schedulers under the same burst in one cell. The second follows packets through two regions to measure application latency, deadline misses, goodput, and recovery after a WAN slowdown. [Radio QoS](ai_5g_load_balancing/docs/qos_scheduling.md) · [End-to-end benchmark](ai_5g_load_balancing/docs/end_to_end_resilience.md)
 
 ### Cell-free CSI and optical fronthaul
 
@@ -80,6 +84,7 @@ Generated reports, plots, and the offline replay are written to the ignored `art
 | [Pedestrian and vehicular cell-boundary replay](ai_5g_load_balancing/docs/mobility_handover.md) | Guarded handovers reduced ping-pongs from **2 to 0** and radio interruption from **0.60 s to 0.20 s** on each route. |
 | [Xn and N2 preparation](ai_5g_load_balancing/docs/handover_interfaces.md) | Preparation took **20 ms over Xn** and **80 ms through N2** with the configured hop delays. Both successful paths then incurred **200 ms** of modeled radio interruption. |
 | [Single-cell QoS burst](ai_5g_load_balancing/docs/qos_scheduling.md) | Deadline-aware scheduling reduced latency-sensitive misses from **55.3% to 9.8%** versus round robin. Bulk goodput rose from **1.66 to 2.54 Mbit/s**, while delivered bulk p95 rose from **78.37 to 144.73 ms**. |
+| [Two-region WAN slowdown](ai_5g_load_balancing/docs/end_to_end_resilience.md) | Latency-sensitive deadline misses were **27.7%** under load-aware association and **0.0%** under the path-aware policy. The latter selected the local application path for latency-sensitive UEs before the slowdown. |
 | [Six-AP correlated-channel CSI experiment](docs/RESEARCH_REPORT.md) | Three distributed rounds reduced mean NMSE from **0.1162 to 0.0676**, matching centralized LMMSE with **61,056 neighbor bits per coherence block**. |
 | [Learned CSI under shadowing at 20 dBm](docs/RESEARCH_REPORT.md) | Approximate local LMMSE reached **0.0898** test NMSE and the GraphSAGE residual reached **0.0947**. |
 

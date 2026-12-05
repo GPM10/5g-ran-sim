@@ -78,6 +78,10 @@ The [packet scheduling benchmark](docs/qos_scheduling.md) compares round
 robin, proportional fair, and deadline-aware scheduling during a traffic
 burst. It exports packet latency, deadline misses, and throughput by class.
 
+The [two-region resilience benchmark](docs/end_to_end_resilience.md)
+measures application delivery through radio, UPF, and WAN queues during
+a traffic burst and regional link slowdown.
+
 ### Simulator realism knobs
 
 - **Multi-tier deployment** – macros transmit at higher power/bandwidth, micros densify hotspots. LOS/NLOS probability and path-loss parameters are tier-aware.

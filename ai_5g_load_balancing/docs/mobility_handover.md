@@ -15,6 +15,10 @@ serving cell by the hysteresis margin and remain the candidate for the
 time-to-trigger duration. A switch may interrupt user-plane service and
 leave demand in the queue until scheduling resumes.
 
+Association policies that score end-to-end paths can set
+`require_signal_gain=False` to admit a viable target with weaker
+received power. The target must still meet the failure threshold.
+
 If the serving signal stays below the failure threshold for the configured
 failure timer, the UE disconnects. Reattachment requires both elapsed
 recovery delay and an eligible signal at or above the recovery threshold.
