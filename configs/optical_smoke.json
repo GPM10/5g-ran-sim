@@ -1,0 +1,11 @@
+{
+  "scenario": {"blocks": 112, "propagation": {"ap_correlation": 0.65}},
+  "optical": {"rank": 3, "insertion_loss_db": 3, "adc_bits": 8},
+  "seeds": [11, 23, 42, 59, 71],
+  "sweeps": {
+    "rank": [1, 2, 3, 4, 5],
+    "noise_to_wireless_ratio": [0, 0.5, 2, 8, 32],
+    "coefficient_bits": [3, 4, 6, 8, 12],
+    "phase_std_rad": [0, 0.1, 0.3, 0.7]
+  }
+}

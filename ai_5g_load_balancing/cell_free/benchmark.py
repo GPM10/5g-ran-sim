@@ -31,7 +31,11 @@ class BenchmarkConfig:
 
 
 def _watts(dbm):
-    return 10.0 ** ((dbm - 30.0) / 10.0)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        watts = float(np.power(10.0, (dbm - 30.0) / 10.0))
+    if not np.isfinite(watts) or watts <= 0:
+        raise ValueError("power in dBm must convert to finite positive watts")
+    return watts
 
 
 class CombiningStatistics:
@@ -50,7 +54,12 @@ class CombiningStatistics:
         coherent_power = np.abs(self.desired_response / blocks) ** 2
         interference = np.maximum(self.received_power / blocks - coherent_power, 0)
         noise = noise_to_signal_power * self.weight_energy / blocks
-        return data_fraction * np.log2(1 + coherent_power / (interference + noise))
+        denominator = interference + noise
+        sinr = np.divide(
+            coherent_power, denominator, out=np.zeros_like(coherent_power),
+            where=denominator > 0,
+        )
+        return data_fraction * np.log2(1 + sinr)
 
 
 def run_benchmark(topology: TopologySpec, config: BenchmarkConfig):
@@ -101,12 +110,18 @@ def run_benchmark(topology: TopologySpec, config: BenchmarkConfig):
     }
 
 
-def _run_pilot_case(scenario, pilots, gain, masks, config, channel_seed, noise_seed):
+def _run_pilot_case(
+    scenario, pilots, gain, masks, config, channel_seed, noise_seed,
+    *, assignment=None, diagnostics=False,
+):
     aps, users = gain.shape
-    assignment = np.arange(users) % pilots
+    if assignment is None:
+        assignment = np.arange(users) % pilots
     pilot_energy = pilots * _watts(config.pilot_power_dbm)
     noise_power = _watts(config.noise_power_dbm)
     noise_to_signal = noise_power / _watts(config.data_power_dbm)
+    if not np.isfinite(pilot_energy) or not 0 < noise_to_signal < float("inf"):
+        raise ValueError("pilot energy and noise-to-signal power ratio must be finite and positive")
     data_fraction = (config.coherence_symbols - pilots) / config.coherence_symbols
     (ls_weight, ls_mse), (lmmse_weight, lmmse_mse) = pilot_estimator_weights(
         gain, assignment, pilot_energy, noise_power
@@ -123,6 +138,7 @@ def _run_pilot_case(scenario, pilots, gain, masks, config, channel_seed, noise_s
     antennas = config.antennas_per_ap
     channel_scale = np.sqrt(gain[:, None, :])
     noise_scale = np.sqrt(noise_power)
+    block_errors = {key: [] for key in statistics} if diagnostics else None
     for _ in range(config.blocks):
         channel = channel_scale * complex_normal(channel_rng, (aps, antennas, users))
         noise = noise_scale * complex_normal(noise_rng, (aps, antennas, pilots))
@@ -133,9 +149,12 @@ def _run_pilot_case(scenario, pilots, gain, masks, config, channel_seed, noise_s
             "perfect CSI": channel,
         }
         for name, estimate in estimates.items():
-            squared_errors[name] += np.sum(np.abs(estimate - channel) ** 2, axis=1)
+            error = np.sum(np.abs(estimate - channel) ** 2, axis=1)
+            squared_errors[name] += error
             for size, mask in masks.items():
                 statistics[name, size].add(*maximum_ratio_response(estimate, channel, mask))
+                if block_errors is not None:
+                    block_errors[name, size].append(error[mask].sum())
 
     results = []
     for (name, size), stats in statistics.items():
@@ -157,4 +176,11 @@ def _run_pilot_case(scenario, pilots, gain, masks, config, channel_seed, noise_s
             "p05_se_bps_hz": float(np.percentile(se, 5)),
             "per_ue_se_bps_hz": se.tolist(),
         })
+        if block_errors is not None:
+            samples = np.asarray(block_errors[name, size]) / (antennas * expected_channel_power)
+            checkpoints = np.unique(np.geomspace(1, config.blocks, 20).astype(int))
+            results[-1]["nmse_mc_standard_error"] = float(samples.std(ddof=1) / np.sqrt(config.blocks))
+            results[-1]["nmse_convergence"] = [
+                {"blocks": int(n), "nmse": float(samples[:n].mean())} for n in checkpoints
+            ]
     return results

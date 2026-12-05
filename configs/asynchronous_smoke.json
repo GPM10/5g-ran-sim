@@ -1,0 +1,14 @@
+{
+  "scenario": {"blocks": 112, "propagation": {"ap_correlation": 0.7}},
+  "temporal": {"velocity_mps": 10},
+  "timing": {"periods": [1, 2, 4], "processing_jitter_seconds": 0.00015},
+  "link": {"length_km": 50, "capacity_bps": 1000000000},
+  "seeds": [11, 23, 42, 59, 71],
+  "sweeps": {
+    "velocity_mps": [3, 10, 25, 50],
+    "length_km": [1, 50, 250, 600],
+    "loss_probability": [0, 0.1, 0.3, 0.6],
+    "outage_probability": [0, 0.25, 0.5],
+    "periods": [[1], [1, 2, 4], [2, 4, 8]]
+  }
+}

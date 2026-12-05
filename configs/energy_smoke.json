@@ -1,0 +1,6 @@
+{
+  "scenario": {"blocks": 112},
+  "link": {"capacity_bps": 50000000, "length_km": 10, "max_queue_seconds": 0.002},
+  "seeds": [11, 23, 42, 59, 71],
+  "grid": {"pilot_power_dbm": [0, 10, 20], "pilots": [2, 4], "cluster_size": [1, 3, 5], "bits": [2, 6, 12]}
+}
