@@ -99,7 +99,7 @@ def graph_links(graph: CooperationGraph, config: LinkConfig, seed: int) -> dict[
 
 def run_cooperation(scenario: Scenario, rounds: int, degree: int, link: LinkConfig,
                     quantization: Quantization | None, seed: int,
-                    data_link: LinkConfig | None = None) -> list[dict]:
+                    data_link: LinkConfig | None = None, *, include_central: bool = True) -> list[dict]:
     """Flood distinct pilot packets over permitted links and condition locally."""
     if not isinstance(rounds, int) or rounds < 0:
         raise ValueError("message rounds must be a nonnegative integer")
@@ -113,7 +113,10 @@ def run_cooperation(scenario: Scenario, rounds: int, degree: int, link: LinkConf
     data_bits = 2 * 12 * (scenario.config.coherence_symbols - scenario.config.pilots)
     association_counts = scenario.mask.sum(axis=1)
     data_available = np.ones(aps, dtype=bool)
-    names = ["Local LS", "Local LMMSE", "Central LMMSE", "Perfect CSI"]
+    names = ["Local LS", "Local LMMSE"]
+    if include_central:
+        names.append("Central LMMSE")
+    names.append("Perfect CSI")
     stats = {name: CsiMetrics(scenario) for name in names}
     incremental = [CsiMetrics(scenario) for _ in range(rounds)]
     residuals = np.zeros(rounds)
@@ -130,9 +133,11 @@ def run_cooperation(scenario: Scenario, rounds: int, degree: int, link: LinkConf
                 msg = data_links[ap].send(int(count) * data_bits, generated)
                 data_available[ap] = msg.usable_at(generated + scenario.config.block_seconds)
         local = scenario.local.estimate(pilots)
-        full = dict(enumerate(pilots))
-        central = np.stack([joint.estimate(ap, full) for ap in range(aps)])
-        estimates = (pilots[..., scenario.assignment] / np.sqrt(scenario.pilot_energy), local, central, channel)
+        estimates = [pilots[..., scenario.assignment] / np.sqrt(scenario.pilot_energy), local]
+        if include_central:
+            full = dict(enumerate(pilots))
+            estimates.append(np.stack([joint.estimate(ap, full) for ap in range(aps)]))
+        estimates.append(channel)
         for name, estimate in zip(names, estimates):
             stats[name].add(estimate, channel)
         observed = [{ap: pilots[ap]} for ap in range(aps)]

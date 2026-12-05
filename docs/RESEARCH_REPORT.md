@@ -1,5 +1,11 @@
 # Distributed CSI estimation under optical fronthaul constraints
 
+The follow-up [manuscript](CSI_MANUSCRIPT.md) narrows the question to the
+cost of neighboring pilot exchange. It reports updated scalability
+measurements, including a covariance provisioning cost. The companion
+[validation note](NUMERICAL_VALIDATION.md) and [optical mesh assessment](OPTICAL_REALISM.md)
+document the independent reference equations and photonic assumptions.
+
 ## Abstract
 
 This simulation study compares local, centralized, distributed, and

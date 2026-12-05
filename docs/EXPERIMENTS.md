@@ -53,3 +53,18 @@ add block-level Monte Carlo standard errors and convergence checkpoints.
 Within an asynchronous trajectory successive blocks are correlated, so
 intervals use independent seeds rather than treating those blocks as
 independent observations.
+
+## Validation and scalability study
+
+```sh
+python -m ai_5g_load_balancing.cell_free.research_validation
+```
+
+The command runs the independent scalar and dense covariance checks,
+quantized neighborhood cooperation at 8–64 APs, and an optical mesh
+angle-offset experiment. Allow several minutes for the full sweep.
+It writes one JSON report and four PNGs to
+`artifacts/` by default. To regenerate the figures embedded in the
+repository from an existing report, run
+`python -m ai_5g_load_balancing.cell_free.research_validation --render-only --figures docs/figures`.
+[Study configuration](../configs/research_validation.json) · [Manuscript draft](CSI_MANUSCRIPT.md)

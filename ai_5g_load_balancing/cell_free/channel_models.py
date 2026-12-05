@@ -78,9 +78,10 @@ class Propagation:
     rician_k: float = 0.0
     antenna_correlation: float = 0.0
     ap_correlation: float = 0.0
+    ap_decorrelation_m: float | None = None
 
     def build(self, topology: TopologySpec, antennas: int, rng: np.random.Generator) -> "ChannelModel":
-        numbers = tuple(vars(self).values())
+        numbers = tuple(value for value in vars(self).values() if value is not None)
         if not np.all(np.isfinite(numbers)) or min(self.frequency_ghz, self.los_exponent,
                                                    self.nlos_exponent, antennas) <= 0:
             raise ValueError("invalid frequency, path-loss exponent or antenna count")
@@ -88,6 +89,8 @@ class Propagation:
             raise ValueError("invalid LOS, shadow fading or Rician parameter")
         if not 0 <= self.ap_correlation < 1 or not 0 <= self.antenna_correlation < 1:
             raise ValueError("spatial correlations must be in [0, 1)")
+        if self.ap_decorrelation_m is not None and self.ap_decorrelation_m <= 0:
+            raise ValueError("AP decorrelation distance must be positive")
         gain_nlos = large_scale_gain(topology, self.frequency_ghz, self.nlos_exponent)
         los = rng.random(gain_nlos.shape) < self.los_probability
         gain_los = large_scale_gain(topology, self.frequency_ghz, self.los_exponent)
@@ -102,6 +105,10 @@ class Propagation:
         array = self.antenna_correlation ** abs(indices[:, None] - indices)
         # Equicorrelation models one shared scattering component across APs.
         aps = (1 - self.ap_correlation) * np.eye(gain.shape[0]) + self.ap_correlation
+        if self.ap_decorrelation_m is not None:
+            xy = np.array([(ap.x, ap.y) for ap in topology.base_stations])
+            distance = np.linalg.norm(xy[:, None] - xy, axis=-1)
+            aps *= np.exp(-distance / self.ap_decorrelation_m)
         return ChannelModel(gain, scatter, mean, array, aps, covariance_root(array),
                             covariance_root(aps))
 

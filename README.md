@@ -90,6 +90,16 @@ Generated reports, plots, and the offline replay are written to the ignored `art
 
 Each result depends on the linked workload and model settings. RAN interfaces use abstract messages, timers, or telemetry. The packet benchmark uses finite queues without a wire-protocol implementation. The optical and energy values come from simulation assumptions and illustrative coefficients. See the [interface monitoring guide](ai_5g_load_balancing/docs/interface_monitoring.md) and [research limitations](docs/RESEARCH_REPORT.md#discussion-and-limitations).
 
+### CSI research figures
+
+| Numerical reference check | Distributed gain with scale |
+|---|---|
+| ![Simulated NMSE and spectral efficiency versus independent numerical references](docs/figures/numerical-validation.png) | ![Paired NMSE gain by AP count and link rate with 95% confidence intervals](docs/figures/distributed-scaling.png) |
+| **Communication and covariance cost** | **Optical mesh sensitivity** |
+| ![NMSE gain versus added bits per AP for dense and parametric covariance refresh](docs/figures/covariance-cost.png) | ![Calibrated and nominal optical decoders under mesh-angle offsets](docs/figures/optical-mesh.png) |
+
+The [manuscript draft](docs/CSI_MANUSCRIPT.md) focuses on where neighboring pilot exchange improves CSI after charging for communication and covariance provisioning. The [numerical validation](docs/NUMERICAL_VALIDATION.md) derives the reference equations, and the [optical realism note](docs/OPTICAL_REALISM.md) explains what the mesh model captures and which assumptions require hardware measurements.
+
 ## Live API, xApp, and dashboard
 
 After installing the full requirements, run these in three terminals from the root using the same environment:

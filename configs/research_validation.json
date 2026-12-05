@@ -1,0 +1,32 @@
+{
+  "baseline_blocks": 8192,
+  "optical_mesh": {
+    "scenario": {
+      "deployment": {"layout": "grid", "access_points": 8, "users": 8, "area_m": 120},
+      "propagation": {"ap_correlation": 0.75, "ap_decorrelation_m": 65},
+      "antennas": 2, "pilots": 4, "blocks": 160
+    },
+    "insertion_loss_db": 3,
+    "noise_to_wireless_ratio": 0.5,
+    "ranks": [2, 4, 8],
+    "angle_std_rad": [0, 0.025, 0.05, 0.10, 0.20],
+    "seeds": [11, 23, 42, 59, 71]
+  },
+  "scalability": {
+    "scenario": {
+      "deployment": {"layout": "grid", "access_points": 8, "users": 8, "area_m": 120},
+      "propagation": {"ap_decorrelation_m": 65, "antenna_correlation": 0.3},
+      "antennas": 2, "pilots": 4, "blocks": 160, "cluster_size": 3
+    },
+    "access_points": [8, 16, 32, 64],
+    "ap_correlation": [0, 0.75],
+    "capacity_bps": [3000000, 1000000000],
+    "rounds": 3,
+    "degree": 2,
+    "link": {"length_km": 0.5},
+    "quantization": {"bits": 8},
+    "refresh_blocks": [1, 16, 128],
+    "provision_word_bits": 32,
+    "seeds": [11, 23, 42, 59, 71]
+  }
+}
