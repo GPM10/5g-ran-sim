@@ -7,12 +7,16 @@ from .cu_du import DistributedUnit, build_cu_du_hierarchy, build_radio_units
 from .handover_interfaces import HandoverInterfaceConfig, HandoverInterfaces
 from .interfaces import F1Interface, F1UPlanePacket, InterfaceLink
 from .mobility import MobilityConfig, MobilityDecision, MobilityTracker
+from .qos import PacketScheduler, QosConfig
 from .slice_manager import SliceManager
 from .utils import (
     DEFAULT_TELEMETRY_COLLECTOR,
+    cqi_to_efficiency,
     estimate_latency_ms,
+    phy_rate_from_rbs,
     signal_strength,
     sinr_linear,
+    sinr_to_cqi,
     user_throughput_from_phy,
 )
 
@@ -101,6 +105,7 @@ class NetworkEnvironment:
         core_network=None,
         mobility_config: MobilityConfig | None = None,
         handover_interface_config: HandoverInterfaceConfig | None = None,
+        qos_config: QosConfig | None = None,
     ):
         self.base_stations = base_stations
         self.users = users
@@ -108,6 +113,12 @@ class NetworkEnvironment:
         self.telemetry = telemetry if telemetry is not None else DEFAULT_TELEMETRY_COLLECTOR
         self.timestep_s = self.rl_config.get("timestep_s", 1.0)
         self.scheduler_mode = self.rl_config.get("scheduler_mode", "pf")
+        self.packet_scheduler = (
+            PacketScheduler(self.users, qos_config, self.timestep_s, self.scheduler_mode)
+            if qos_config is not None else None
+        )
+        if self.scheduler_mode == "deadline" and self.packet_scheduler is None:
+            raise ValueError("deadline scheduling requires a packet QoS configuration")
         self.handover_interfaces = None
         if handover_interface_config is not None:
             if mobility_config is None:
@@ -240,12 +251,7 @@ class NetworkEnvironment:
         handover_events = {}
         demand_factors = self._next_demand_factors()
         self._ensure_core_sessions()
-        for idx, u in enumerate(self.users):
-            u.move(
-                area_size=self.area_size,
-                slot_duration_s=self.timestep_s,
-                demand_factor=demand_factors[idx],
-            )
+        self._move_users(demand_factors)
 
         self.reset_bs()
         self._deliver_handover_messages()
@@ -284,6 +290,8 @@ class NetworkEnvironment:
             u.serving_bs = None
             u.previous_bs = None
             u.backlog_mbits = 0.0
+        if self.packet_scheduler is not None:
+            self.packet_scheduler.reset(self.users)
         states, candidate_map = self.build_state_matrix()
         self._last_candidate_map = candidate_map
         return states, candidate_map
@@ -299,12 +307,7 @@ class NetworkEnvironment:
             raise ValueError("Action vector length must equal number of UEs")
 
         demand_factors = self._next_demand_factors()
-        for idx, u in enumerate(self.users):
-            u.move(
-                area_size=self.area_size,
-                slot_duration_s=self.timestep_s,
-                demand_factor=demand_factors[idx],
-            )
+        self._move_users(demand_factors)
         self.reset_bs()
         self._deliver_handover_messages()
         self._ensure_core_sessions()
@@ -351,6 +354,12 @@ class NetworkEnvironment:
         if self.handover_interfaces is not None:
             self.handover_interfaces.advance(self._mobility_slot * self.timestep_s)
 
+    def _move_users(self, demand_factors):
+        for u, factor in zip(self.users, demand_factors):
+            u.move(area_size=self.area_size, slot_duration_s=self.timestep_s, demand_factor=factor)
+            if self.packet_scheduler is not None:
+                self.packet_scheduler.enqueue(u)
+
     def _associate(self, ue, requested_bs):
         previous = ue.serving_bs
         serving = requested_bs.bs_id
@@ -378,13 +387,17 @@ class NetworkEnvironment:
         self._last_demand_factors = multipliers
         return multipliers
 
-    def _schedule_users(self, bs):
+    def _schedule_users(self, bs, packet_phy):
         users = bs.connected_users
         if self._mobility is not None:
             users = [ue for ue in users if self._mobility_decisions[ue.ue_id].unavailable_reason is None]
+        if self.packet_scheduler is not None:
+            users = [ue for ue in users if self.packet_scheduler.queues[ue.ue_id].packets]
         if not users:
             bs.update_load(0.0)
             return {}
+        if self.packet_scheduler is not None:
+            return self._schedule_packets(bs, users, packet_phy)
         if self.scheduler_mode == "rr":
             weights = np.ones(len(users))
         else:  # proportional fairness style
@@ -417,6 +430,25 @@ class NetworkEnvironment:
         bs.update_load(load_ratio)
         return carrier_allocations
 
+    def _schedule_packets(self, bs, users, packet_phy):
+        remaining = np.array([user.backlog_mbits for user in users])
+        capacity = sum(c.capacity_mbps for c in bs.iter_carriers())
+        bs.update_load(min(remaining.sum() / (self.timestep_s * max(capacity, 1e-3)), 3.0))
+        allocations = {}
+        for carrier in bs.iter_carriers():
+            per_rb = []
+            for user in users:
+                sinr = sinr_linear(user, bs, self.base_stations, carrier, self.rl_config.get("fading"))
+                sinr_db = float(10 * np.log10(sinr + 1e-9))
+                efficiency = cqi_to_efficiency(sinr_to_cqi(sinr_db))
+                rate = phy_rate_from_rbs(carrier.bandwidth_mhz, carrier.resource_blocks, efficiency, 1)
+                packet_phy[user.ue_id, carrier.name] = (sinr_db, rate)
+                per_rb.append(rate)
+            allocations[carrier.name] = self.packet_scheduler.allocate(
+                users, per_rb, max(carrier.resource_blocks, 1), remaining,
+            )
+        return allocations
+
     def _finalize_step(self, handover_events, update_history):
         throughputs = []
         loads = []
@@ -426,8 +458,9 @@ class NetworkEnvironment:
         per_user_metrics = {}
         bs_throughput = {}
 
-        for bs_idx, bs in enumerate(self.base_stations):
-            carrier_allocations = self._schedule_users(bs)
+        for bs in self.base_stations:
+            packet_phy = {}
+            carrier_allocations = self._schedule_users(bs, packet_phy)
             loads.append(bs.load)
             for u in bs.connected_users:
                 backlog_before = u.backlog_mbits
@@ -439,18 +472,19 @@ class NetworkEnvironment:
                     alloc_rbs = alloc_map.get(u.ue_id, 0)
                     if alloc_rbs <= 0:
                         continue
-                    sinr_val = sinr_linear(
-                        u, bs, self.base_stations, carrier, fading_config=self.rl_config.get("fading")
-                    )
-                    thpt, phy_rate, cqi = user_throughput_from_phy(
-                        u,
-                        carrier.bandwidth_mhz,
-                        carrier.resource_blocks,
-                        sinr_val,
-                        alloc_rbs,
-                        timestep_s=self.timestep_s,
-                    )
-                    sinr_samples.append(10 * np.log10(sinr_val + 1e-9))
+                    if self.packet_scheduler is not None:
+                        sinr_db, per_rb = packet_phy[u.ue_id, carrier.name]
+                        phy_rate, thpt = per_rb * alloc_rbs, 0.0
+                    else:
+                        sinr_val = sinr_linear(
+                            u, bs, self.base_stations, carrier, fading_config=self.rl_config.get("fading")
+                        )
+                        thpt, phy_rate, _ = user_throughput_from_phy(
+                            u, carrier.bandwidth_mhz, carrier.resource_blocks, sinr_val, alloc_rbs,
+                            timestep_s=self.timestep_s,
+                        )
+                        sinr_db = 10 * np.log10(sinr_val + 1e-9)
+                    sinr_samples.append(sinr_db)
                     carrier_rates.append(
                         {
                             "carrier": carrier.name,
@@ -460,10 +494,17 @@ class NetworkEnvironment:
                         }
                     )
                     user_throughput += thpt
+                if self.packet_scheduler is not None:
+                    total_rate = sum(row["phy_rate_mbps"] for row in carrier_rates)
+                    user_throughput, latency = self.packet_scheduler.serve(u, total_rate)
+                    if total_rate:
+                        for row in carrier_rates:
+                            row["throughput_mbps"] = user_throughput * row["phy_rate_mbps"] / total_rate
+                else:
+                    latency = estimate_latency_ms(
+                        u, user_throughput, backlog_before, timestep_s=self.timestep_s
+                    )
                 u.update_avg_throughput(user_throughput)
-                latency = estimate_latency_ms(
-                    u, user_throughput, backlog_before, timestep_s=self.timestep_s
-                )
                 throughputs.append(user_throughput)
                 latencies.append(latency)
                 queue_latencies.append(backlog_before)
@@ -486,14 +527,18 @@ class NetworkEnvironment:
             for u in self.users:
                 decision = self._mobility_decisions[u.ue_id]
                 if decision.serving_cell is None:
-                    latency = estimate_latency_ms(u, 0.0, u.backlog_mbits, self.timestep_s)
+                    backlog_before = u.backlog_mbits
+                    if self.packet_scheduler is not None:
+                        _, latency = self.packet_scheduler.serve(u, 0.0)
+                    else:
+                        latency = estimate_latency_ms(u, 0.0, backlog_before, self.timestep_s)
                     u.update_avg_throughput(0.0)
                     self.last_latency[u.ue_id] = latency
                     throughputs.append(0.0)
                     latencies.append(latency)
-                    queue_latencies.append(u.backlog_mbits)
+                    queue_latencies.append(backlog_before)
                     per_user_metrics[u.ue_id] = {
-                        "throughput": 0.0, "latency": latency, "queue_mbits": u.backlog_mbits,
+                        "throughput": 0.0, "latency": latency, "queue_mbits": backlog_before,
                         "cell_load": 0.0, "sinr_db": -np.inf, "carrier_rates": [],
                     }
                 per_user_metrics[u.ue_id].update({
@@ -505,6 +550,8 @@ class NetworkEnvironment:
                     "recovered": decision.recovered,
                 })
             self._mobility_slot += 1
+        if self.packet_scheduler is not None:
+            self.packet_scheduler.slot += 1
         self.last_user_metrics = per_user_metrics
 
         if loads:
