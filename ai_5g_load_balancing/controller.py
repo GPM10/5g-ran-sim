@@ -52,9 +52,11 @@ def load_aware_policy(ue, base_stations, context=None, alpha=0.7, beta=0.3):
 
     intent_boost = _intent_multiplier(ue, context)
 
+    observed_loads = context.get("cell_loads", {}) if context else {}
     for bs, sig in zip(base_stations, signals):
         transport_pen = _transport_penalty(bs, context)
-        score = intent_boost * alpha * (sig / max_sig) - beta * bs.load - 0.3 * transport_pen
+        load = observed_loads.get(bs.bs_id, bs.load)
+        score = intent_boost * alpha * (sig / max_sig) - beta * load - 0.3 * transport_pen
         if score > best_score:
             best_score = score
             best_bs = bs

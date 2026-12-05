@@ -17,6 +17,7 @@ class MobilityConfig:
     recovery_dbm: float = -97.0
     recovery_delay_s: float = 0.3
     ping_pong_window_s: float = 2.0
+    require_signal_gain: bool = True
 
     def __post_init__(self):
         if not all(isfinite(value) for value in vars(self).values()):
@@ -98,7 +99,8 @@ class MobilityTracker:
             return MobilityDecision(serving, "handover_interruption")
 
         if (requested == serving or power_dbm[requested] < cfg.failure_dbm
-                or power_dbm[requested] - power_dbm[serving] < cfg.hysteresis_db):
+                or (cfg.require_signal_gain
+                    and power_dbm[requested] - power_dbm[serving] < cfg.hysteresis_db)):
             state.candidate = None
             if self.interfaces is not None:
                 self.interfaces.cancel_preparation(user_id, now)

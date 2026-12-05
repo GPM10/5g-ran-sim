@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 from math import ceil, isfinite
+from typing import Callable
 
 import numpy as np
 
@@ -26,6 +27,16 @@ class QosConfig:
 class _Packet:
     arrival_s: float
     remaining_mbits: float
+
+
+@dataclass(frozen=True)
+class RadioDelivery:
+    ue_id: int
+    cell_id: int
+    generated_s: float
+    radio_finished_s: float
+    deadline_s: float
+    size_mbits: float
 
 
 @dataclass
@@ -61,7 +72,8 @@ class PacketQueue:
         self.offered += count
         self.packets.extend(_Packet(now, self.packet_size_mbits) for _ in range(count))
 
-    def serve(self, rate_mbps: float, start: float, end: float) -> tuple[float, float]:
+    def serve(self, rate_mbps: float, start: float, end: float,
+              on_delivery: Callable[[float, float], None] | None = None) -> tuple[float, float]:
         """Return transmitted Mbits and the mean delay of packets completed in the slot."""
         cursor = start
         transmitted = 0.0
@@ -80,6 +92,8 @@ class PacketQueue:
                 self.backlog_mbits -= packet.remaining_mbits
                 self.packets.popleft()
                 self.latencies_ms.append((cursor - packet.arrival_s) * 1000)
+                if on_delivery is not None:
+                    on_delivery(packet.arrival_s, cursor)
             elif deadline <= end + _TOLERANCE:
                 self.backlog_mbits -= packet.remaining_mbits
                 self.packets.popleft()
@@ -116,6 +130,7 @@ class PacketScheduler:
         self.config = config
         self.timestep_s = timestep_s
         self.mode = mode
+        self.on_delivery: Callable[[RadioDelivery], None] | None = None
         self.reset(users)
 
     def reset(self, users) -> None:
@@ -135,8 +150,15 @@ class PacketScheduler:
 
     def serve(self, ue, rate_mbps: float) -> tuple[float, float]:
         queue = self.queues[ue.ue_id]
+        handler = self.on_delivery
+
+        def deliver(generated, completed):
+            handler(RadioDelivery(ue.ue_id, ue.serving_bs, generated, completed,
+                                  generated + queue.deadline_s, queue.packet_size_mbits))
+
         sent, latency = queue.serve(rate_mbps, self.slot * self.timestep_s,
-                                    (self.slot + 1) * self.timestep_s)
+                                    (self.slot + 1) * self.timestep_s,
+                                    deliver if handler is not None else None)
         ue.backlog_mbits = queue.backlog_mbits
         return sent / self.timestep_s, latency
 
